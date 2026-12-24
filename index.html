@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive,noimageindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#04131f">
+<link rel="icon" href="data:,">
+<title>冬夜来信</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;color:#fff3d7;background:#04131f}
+body{min-height:100vh;min-height:100dvh;display:grid;place-items:center;text-align:center;font:16px/1.9 -apple-system,"PingFang SC",sans-serif;background:radial-gradient(ellipse at 70% 65%,#21534f77,transparent 48%),radial-gradient(ellipse at 33% 56%,#0e3b52,transparent 60%),linear-gradient(180deg,#020912,#0e2530 72%,#020b13)}
+main{width:min(90%,420px);padding:18px 4px;position:relative}
+main:before,main:after{content:"";width:30%;position:absolute;height:1px;top:56px;background:linear-gradient(90deg,transparent,#f5d49a77)}
+main:before{left:3%}main:after{right:3%;transform:rotate(180deg)}
+svg{filter:drop-shadow(0 0 9px #fbcc6eaa);animation:glow 2s ease-in-out infinite alternate}
+@keyframes glow{from{opacity:.6}to{opacity:1}}
+h1{font:normal 28px/1.35 "Songti SC","STSong","SimSun",serif;letter-spacing:.23em;padding-left:.23em;margin:10px 0 16px}
+p{margin:0;color:#d8e7e4;white-space:pre-line}
+button{appearance:none;cursor:pointer;background:#ffffff09;border:1px solid #ffe8b87a;padding:9px 26px;color:inherit;font:inherit;border-radius:32px;margin-top:24px}
+@media(prefers-reduced-motion:reduce){svg{animation:none}}
+</style>
+</head>
+<body>
+<main>
+<svg width="76" height="76" viewBox="0 0 80 80" aria-hidden="true"><path d="M40 3Q42 37 67 40Q42 42 40 77Q37 42 13 40Q38 38 40 3" fill="#ffebba"/><path d="M57 9l1.8 6.2L65 17l-6.2 1.8L57 25l-1.8-6.2L49 17l6.2-1.8ZM20 51l1.6 4.5L26 57l-4.4 1.5L20 63l-1.6-4.5L14 57l4.4-1.5Z" fill="#f2cc88"/></svg>
+<h1>冬夜来信</h1>
+<p id="msg" role="status">正在点亮冬夜里的灯…</p>
+<button hidden id="again" type="button">再试一次</button>
+</main>
+<script>
+(async function(){
+  const msg=document.getElementById('msg'),again=document.getElementById('again');
+  const incomplete=()=>{msg.textContent='这封信需要完整的链接才能打开。\n请复制整条链接，保留 # 和后面的内容。'};
+  window.addEventListener('hashchange',()=>location.reload());
+  const raw=location.hash.slice(1).split(/[?&]/,1)[0];
+  if(!/^[\da-f]{64}$/i.test(raw))return incomplete();
+  if(!window.crypto?.subtle){msg.textContent='请复制完整链接，用手机自带的浏览器打开这封信。';return}
+  again.onclick=()=>location.reload();
+  const key=await crypto.subtle.importKey('raw',Uint8Array.from(raw.match(/../g),h=>parseInt(h,16)),'AES-GCM',false,['decrypt']);
+  async function receive(){
+    const controller=new AbortController();
+    let timer;
+    const expected=3801116;
+    function heartbeat(){clearTimeout(timer);timer=setTimeout(()=>controller.abort(),22000)}
+    heartbeat();
+    try{
+      const res=await fetch('./letter.bin',{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:controller.signal});
+      if(!res.ok)throw Error();
+      if(!res.body||!res.body.getReader){
+        const bytes=new Uint8Array(await res.arrayBuffer());
+        if(bytes.length!==expected)throw Error();
+        return bytes;
+      }
+      const reader=res.body.getReader(),bytes=new Uint8Array(expected);
+      let received=0,last=0;
+      for(;;){
+        const part=await reader.read();
+        if(part.done)break;
+        heartbeat();
+        bytes.set(part.value,received);received+=part.value.byteLength;
+        const progress=Math.min(100,Math.floor(received*100/expected));
+        if(progress>last){
+          msg.textContent='正在点亮冬夜里的灯  '+progress+'%';last=progress;
+        }
+      }
+      if(received!==expected)throw Error();
+      return bytes;
+    }finally{clearTimeout(timer)}
+  }
+  let envelope;
+  try{envelope=await receive()}
+  catch{
+    msg.textContent='信还在路上，正在重新接收…';
+    try{await new Promise(r=>setTimeout(r,650));envelope=await receive()}
+    catch{msg.textContent='请检查网络，或换个网络再试。';again.hidden=false;return}
+  }
+  let html;
+  try{
+    const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:envelope.subarray(0,12)},key,envelope.subarray(12));
+    html=new TextDecoder().decode(bytes);
+  }catch{return incomplete()}
+  document.open();document.write(html);document.close();
+})();
+</script>
+</body>
+</html>
+
